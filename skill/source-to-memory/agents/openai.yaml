@@ -1,0 +1,4 @@
+interface:
+  display_name: "Source to Memory"
+  short_description: "Route work to exact sources without OCR"
+  default_prompt: "Build or use an OCR-free source memory, retrieve only the smallest verified evidence set, and report conflicts or uncertainty."
