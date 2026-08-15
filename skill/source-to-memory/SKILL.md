@@ -9,7 +9,12 @@ Route work to exact evidence instead of treating extracted text as memory.
 
 ## Route a request
 
-1. Locate the nearest `source-memory.json` catalog. Do not open originals yet.
+1. Locate the nearest repository catalog. Do not open originals yet:
+
+```bash
+python scripts/source_memory.py locate --start .
+```
+
 2. Query metadata only:
 
 ```bash
@@ -33,6 +38,8 @@ Create a catalog and register originals by identity only:
 python scripts/source_memory.py init source-memory.json --name "Project sources" --root "D:/private/source"
 python scripts/source_memory.py add-source source-memory.json "D:/private/source/manual.pdf" --id manual-v1 --title "Manual v1" --kind pdf --sensitivity private
 ```
+
+For repository-specific memory, prefer `.source-memory/source-memory.json` at the repository root. Keep catalogs separate between repositories so evidence and decisions cannot leak across projects. The globally installed skill can route every repository without copying the skill into each one.
 
 Add a human-verified evidence locator. A pointer does not copy source content:
 

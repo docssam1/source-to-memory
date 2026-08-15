@@ -36,6 +36,20 @@ open only the required original page / slide / timestamp / cell / line
 
 Copy `skill/source-to-memory` into your agent's skill directory.
 
+On Windows, install it globally for Codex, Claude Code, and agents that use the common `.agents` directory:
+
+```powershell
+.\install-global.ps1
+```
+
+On macOS or Linux:
+
+```bash
+./install-global.sh
+```
+
+Global installation makes the skill available from every repository. Each repository should keep its own `.source-memory/source-memory.json` so project evidence stays isolated.
+
 **Codex (PowerShell)**
 
 ```powershell
@@ -71,6 +85,7 @@ python skill/source-to-memory/scripts/source_memory.py bundle source-memory.json
 ## Commands
 
 - `init`: create an empty catalog.
+- `locate`: find the nearest repository catalog, then the optional global fallback.
 - `add-source`: register a file identity and SHA-256 fingerprint without extraction.
 - `add-record`: add aliases, tags, status, and exact evidence locators.
 - `check`: validate schema, pointers, files, fingerprints, and forbidden payloads.

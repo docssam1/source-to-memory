@@ -120,6 +120,18 @@ class SourceMemoryTests(unittest.TestCase):
             self.assertEqual([], SOURCE_MEMORY.forbidden_paths(bundle))
             self.assertEqual("p. 3, figure 1", bundle["records"][0]["pointers"][0]["locator"])
 
+    def test_locate_uses_nearest_repository_catalog(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            catalog_dir = root / ".source-memory"
+            catalog_dir.mkdir()
+            catalog = catalog_dir / "source-memory.json"
+            catalog.write_text("{}", encoding="utf-8")
+            nested = root / "packages" / "app"
+            nested.mkdir(parents=True)
+            args = type("Args", (), {"start": str(nested)})()
+            self.assertEqual(0, SOURCE_MEMORY.command_locate(args))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -255,6 +255,24 @@ def command_init(args: argparse.Namespace) -> int:
     return 0
 
 
+def command_locate(args: argparse.Namespace) -> int:
+    start = Path(args.start).expanduser().resolve()
+    if start.is_file():
+        start = start.parent
+    for directory in (start, *start.parents):
+        for relative in (Path(".source-memory") / "source-memory.json", Path("source-memory.json")):
+            candidate = directory / relative
+            if candidate.is_file():
+                print(candidate)
+                return 0
+    global_candidate = Path.home() / ".source-to-memory" / "source-memory.json"
+    if global_candidate.is_file():
+        print(global_candidate)
+        return 0
+    print("No source-memory.json found in this repository or the global fallback.", file=sys.stderr)
+    return 1
+
+
 def command_add_source(args: argparse.Namespace) -> int:
     catalog_path = Path(args.catalog).resolve()
     catalog = load_catalog(catalog_path)
@@ -410,6 +428,10 @@ def build_parser() -> argparse.ArgumentParser:
     init.add_argument("--root", default="")
     init.add_argument("--force", action="store_true")
     init.set_defaults(func=command_init)
+
+    locate = subparsers.add_parser("locate", help="find the nearest repository or global catalog")
+    locate.add_argument("--start", default=".")
+    locate.set_defaults(func=command_locate)
 
     add_source = subparsers.add_parser("add-source", help="register a source fingerprint without extracting content")
     add_source.add_argument("catalog")
