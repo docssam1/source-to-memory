@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import re
+import sys
 import unicodedata
 from datetime import date
 from pathlib import Path
@@ -40,6 +41,13 @@ TOKEN_VALUE = re.compile(
     r"(?:sk-|ghp_|github_pat_|glpat-|xox[baprs]-|eyJ)[A-Za-z0-9_.-]{8,}",
     re.IGNORECASE,
 )
+
+
+def configure_utf8_stdio() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            reconfigure(encoding="utf-8", errors="backslashreplace")
 
 
 def load(path: Path) -> dict:
@@ -757,6 +765,7 @@ def parser() -> argparse.ArgumentParser:
 
 
 def main() -> int:
+    configure_utf8_stdio()
     args = parser().parse_args()
     return args.func(args)
 

@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -417,13 +418,15 @@ class PipelineGateTests(unittest.TestCase):
                     check=True,
                     capture_output=True,
                     text=True,
+                    encoding="utf-8",
+                    env={**os.environ, "PYTHONIOENCODING": "ascii"},
                     cwd=temp,
                 )
 
             run(
                 "init", path,
                 "--id", "science-unit",
-                "--title", "Science unit",
+                "--title", "과학 단원",
                 "--domain", "science",
                 "--objective", "Verify claims and diagrams",
                 "--learner-stage", "Grade 5",

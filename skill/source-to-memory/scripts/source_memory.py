@@ -33,6 +33,13 @@ TOKEN_VALUE = re.compile(
 )
 
 
+def configure_utf8_stdio() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if callable(reconfigure):
+            reconfigure(encoding="utf-8", errors="backslashreplace")
+
+
 def today() -> str:
     return date.today().isoformat()
 
@@ -609,6 +616,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main() -> int:
+    configure_utf8_stdio()
     try:
         args = build_parser().parse_args()
         return int(args.func(args))

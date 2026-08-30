@@ -37,6 +37,8 @@ The candidate now:
 
 The independent re-review returned **GO** with no remaining P0 or P1 findings. At that checkpoint, 52 local regression tests, both skill-structure checks, PowerShell install/replacement, and POSIX copy-failure rollback passed. Remote CI remained pending until the candidate was committed and pushed.
 
+The first remote run then exposed a Windows code-page failure while the CLI printed Korean JSON on an English runner. Domain and validator checks had passed, but the cross-platform CLI flow had not. Both CLIs now configure UTF-8 output, CI enables Python UTF-8 mode, and the Korean CLI regression deliberately starts the child process with ASCII output requested to verify that the CLI corrects it. A later green remote run is required before treating the pushed revision as qualified.
+
 ## Remaining limits
 
 - The domain holdout is small and contract-focused; it does not estimate accuracy across every curriculum, language variety, or scientific topic.

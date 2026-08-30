@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -183,6 +184,8 @@ class SourceMemoryTests(unittest.TestCase):
                     check=True,
                     capture_output=True,
                     text=True,
+                    encoding="utf-8",
+                    env={**os.environ, "PYTHONIOENCODING": "ascii"},
                 )
 
             default = json.loads(run("bundle", catalog_path, "approval").stdout)
@@ -237,6 +240,8 @@ class SourceMemoryTests(unittest.TestCase):
                     check=True,
                     capture_output=True,
                     text=True,
+                    encoding="utf-8",
+                    env={**os.environ, "PYTHONIOENCODING": "ascii"},
                 )
 
             run("init", catalog, "--name", "CLI memory", "--root", directory)
