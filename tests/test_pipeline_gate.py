@@ -87,6 +87,66 @@ def ledger(
     }
 
 
+def progressive_ledger(
+    surfaces=None,
+    requires_response=True,
+    contains_answer_steps=False,
+    audio_role="none",
+    has_automated_checks=True,
+):
+    candidate = ledger()
+    candidate["task"]["validator_version"] = PIPELINE_GATE.VALIDATOR_VERSION
+    candidate["task"]["gate_set_version"] = PIPELINE_GATE.GATE_SET_VERSION
+    item = candidate["items"][0]
+    item["instructional_mode"] = "progressive-construction"
+    item["delivery_surfaces"] = list(surfaces or ["interactive"])
+    item["requires_response"] = requires_response
+    item["contains_answer_steps"] = contains_answer_steps
+    item["has_automated_checks"] = has_automated_checks
+    item["audio_role"] = audio_role
+
+    gate_ids = set(PIPELINE_GATE.PROGRESSIVE_BASE_GATES)
+    if "interactive" in item["delivery_surfaces"]:
+        gate_ids.add("playback-controls")
+    if set(item["delivery_surfaces"]) & {"instruction-print", "answer-key-print"}:
+        gate_ids.add("final-still")
+    if "learner-print" in item["delivery_surfaces"]:
+        gate_ids.add("answer-visibility")
+    if requires_response:
+        gate_ids.add("answer-contract")
+        if "interactive" in item["delivery_surfaces"]:
+            gate_ids.add("answer-visibility")
+    if contains_answer_steps:
+        gate_ids.add("answer-contract")
+        if "interactive" in item["delivery_surfaces"]:
+            gate_ids.add("answer-visibility")
+    if has_automated_checks:
+        gate_ids.add("negative-control")
+    if audio_role != "none":
+        gate_ids.add("language-audio-alignment")
+
+    evidence_role = {
+        "instructional-sequence": "audit",
+        "representation-fidelity": "test",
+        "attention": "audit",
+        "render-surfaces": "render",
+        "negative-control": "test",
+        "playback-controls": "test",
+        "final-still": "render",
+        "answer-visibility": "audit",
+        "answer-contract": "answer",
+        "language-audio-alignment": "test",
+    }
+    for gate_id in sorted(gate_ids):
+        item["gates"].append({
+            "id": gate_id,
+            "required": True,
+            "status": "pass",
+            "evidence": [evidence(evidence_role[gate_id], f"audit:{gate_id}")],
+        })
+    return candidate
+
+
 class PipelineGateTests(unittest.TestCase):
     def test_verified_item_with_evidence_is_valid(self):
         self.assertEqual([], PIPELINE_GATE.validate(ledger()))
@@ -303,6 +363,151 @@ class PipelineGateTests(unittest.TestCase):
         errors = PIPELINE_GATE.validate(candidate)
         self.assertTrue(any("requires a required rights gate" in error for error in errors))
 
+    def test_progressive_contract_validates_required_gates(self):
+        candidate = progressive_ledger(
+            ["interactive", "instruction-print"],
+            requires_response=True,
+            audio_role="support",
+        )
+        self.assertEqual([], PIPELINE_GATE.validate(candidate))
+
+        candidate["items"][0]["gates"] = [
+            gate for gate in candidate["items"][0]["gates"]
+            if gate["id"] != "instructional-sequence"
+        ]
+        errors = PIPELINE_GATE.validate(candidate)
+        self.assertTrue(any(
+            "requires a required instructional-sequence gate" in error
+            for error in errors
+        ))
+
+    def test_progressive_learner_print_requires_answer_visibility_not_final_still(self):
+        candidate = progressive_ledger(["learner-print"], requires_response=False)
+        gate_ids = {gate["id"] for gate in candidate["items"][0]["gates"]}
+        self.assertIn("answer-visibility", gate_ids)
+        self.assertNotIn("final-still", gate_ids)
+        self.assertEqual([], PIPELINE_GATE.validate(candidate))
+
+        candidate["items"][0]["gates"] = [
+            gate for gate in candidate["items"][0]["gates"]
+            if gate["id"] != "answer-visibility"
+        ]
+        errors = PIPELINE_GATE.validate(candidate)
+        self.assertTrue(any(
+            "requires a required answer-visibility gate" in error
+            for error in errors
+        ))
+
+    def test_progressive_response_requires_answer_contract(self):
+        candidate = progressive_ledger(requires_response=True)
+        candidate["items"][0]["gates"] = [
+            gate for gate in candidate["items"][0]["gates"]
+            if gate["id"] != "answer-contract"
+        ]
+        errors = PIPELINE_GATE.validate(candidate)
+        self.assertTrue(any(
+            "requires a required answer-contract gate" in error
+            for error in errors
+        ))
+
+    def test_progressive_worked_answer_requires_answer_contract_without_response(self):
+        candidate = progressive_ledger(
+            requires_response=False,
+            contains_answer_steps=True,
+        )
+        candidate["items"][0]["gates"] = [
+            gate for gate in candidate["items"][0]["gates"]
+            if gate["id"] != "answer-contract"
+        ]
+        errors = PIPELINE_GATE.validate(candidate)
+        self.assertTrue(any(
+            "requires a required answer-contract gate" in error
+            for error in errors
+        ))
+
+    def test_progressive_interactive_response_requires_answer_visibility(self):
+        candidate = progressive_ledger(["interactive"], requires_response=True)
+        candidate["items"][0]["gates"] = [
+            gate for gate in candidate["items"][0]["gates"]
+            if gate["id"] != "answer-visibility"
+        ]
+        errors = PIPELINE_GATE.validate(candidate)
+        self.assertTrue(any(
+            "requires a required answer-visibility gate" in error
+            for error in errors
+        ))
+
+    def test_progressive_without_automated_checks_does_not_fabricate_negative_control(self):
+        candidate = progressive_ledger(
+            requires_response=False,
+            has_automated_checks=False,
+        )
+        gate_ids = {gate["id"] for gate in candidate["items"][0]["gates"]}
+        self.assertNotIn("negative-control", gate_ids)
+        self.assertEqual([], PIPELINE_GATE.validate(candidate))
+
+    def test_progressive_contract_requires_current_validator_version(self):
+        candidate = progressive_ledger(requires_response=False)
+        candidate["task"]["validator_version"] = "pipeline-gate-v1"
+        errors = PIPELINE_GATE.validate(candidate)
+        self.assertTrue(any(
+            "requires task.validator_version pipeline-gate-v2" in error
+            for error in errors
+        ))
+
+        candidate = progressive_ledger(requires_response=False)
+        candidate["task"]["gate_set_version"] = "1"
+        errors = PIPELINE_GATE.validate(candidate)
+        self.assertTrue(any(
+            "requires task.gate_set_version 2" in error
+            for error in errors
+        ))
+
+    def test_progressive_malformed_surface_is_rejected_without_crashing(self):
+        candidate = progressive_ledger(requires_response=False)
+        candidate["items"][0]["delivery_surfaces"] = [{}]
+        errors = PIPELINE_GATE.validate(candidate)
+        self.assertTrue(any("unsupported surface" in error for error in errors))
+
+    def test_progressive_language_audio_can_be_the_learning_target(self):
+        candidate = progressive_ledger(
+            ["interactive"],
+            requires_response=False,
+            audio_role="learning-target",
+        )
+        candidate["task"]["domain"] = "english"
+        candidate["items"][0]["authoring_mode"] = "newly-authored"
+        candidate["items"][0]["gates"].append({
+            "id": "rights",
+            "required": True,
+            "status": "pass",
+            "evidence": [evidence("audit", "audit:clean-room-authorship")],
+        })
+        self.assertEqual([], PIPELINE_GATE.validate(candidate))
+
+        candidate["items"][0]["gates"] = [
+            gate for gate in candidate["items"][0]["gates"]
+            if gate["id"] != "language-audio-alignment"
+        ]
+        errors = PIPELINE_GATE.validate(candidate)
+        self.assertTrue(any(
+            "requires a required language-audio-alignment gate" in error
+            for error in errors
+        ))
+
+    def test_progressive_pass_requires_gate_specific_evidence(self):
+        candidate = progressive_ledger(requires_response=False)
+        negative_control = next(
+            gate for gate in candidate["items"][0]["gates"]
+            if gate["id"] == "negative-control"
+        )
+        negative_control["evidence"] = [evidence("audit", "audit:not-a-test")]
+        errors = PIPELINE_GATE.validate(candidate)
+        self.assertTrue(any(
+            "negative-control pass requires evidence role" in error
+            for error in errors
+        ))
+
     def test_duplicate_work_key_is_rejected(self):
         candidate = ledger()
         duplicate = dict(candidate["items"][0])
@@ -360,6 +565,33 @@ class PipelineGateTests(unittest.TestCase):
             baseline,
             PIPELINE_GATE.make_work_key(args(repository="owner/repo")),
         )
+
+    def test_work_key_changes_with_progressive_delivery_contract(self):
+        base = [
+            "work-key", "--objective", "Teach regrouping",
+            "--domain", "math",
+            "--learner-stage", "Grade 3",
+            "--release-authority", "curriculum-lead",
+            "--approval-boundary", "Lead approves",
+            "--definition-of-done", "Required gates pass",
+            "--repository", "owner/repo", "--module", "lesson",
+            "--instructional-mode", "progressive-construction",
+            "--delivery-surface", "interactive",
+            "--requires-response", "true",
+            "--contains-answer-steps", "false",
+            "--audio-role", "support",
+            "--has-automated-checks", "true",
+        ]
+        interactive = PIPELINE_GATE.make_work_key(
+            PIPELINE_GATE.parser().parse_args(base)
+        )
+        printed = PIPELINE_GATE.make_work_key(
+            PIPELINE_GATE.parser().parse_args([
+                *base,
+                "--delivery-surface", "learner-print",
+            ])
+        )
+        self.assertNotEqual(interactive, printed)
 
     def test_english_work_key_requires_and_separates_authoring_mode(self):
         def args(mode=None):
@@ -436,6 +668,14 @@ class PipelineGateTests(unittest.TestCase):
             summary = json.loads(run("summary", path).stdout)
             self.assertEqual("science", summary["task"]["domain"])
             saved = json.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(
+                PIPELINE_GATE.VALIDATOR_VERSION,
+                saved["task"]["validator_version"],
+            )
+            self.assertEqual(
+                PIPELINE_GATE.GATE_SET_VERSION,
+                saved["task"]["gate_set_version"],
+            )
             self.assertEqual(
                 "../.source-memory/source-memory.json",
                 saved["source_memory"],

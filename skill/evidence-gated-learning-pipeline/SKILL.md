@@ -51,6 +51,7 @@ Common gates:
 - factual or mathematical correctness
 - answer or claim determinacy and observability: the supplied evidence must determine the contracted result
 - audience and level fit
+- instructional sequence and representation fidelity when the order of a procedure is the lesson
 - distractor, rubric, or explanation quality
 - visual, interaction, accessibility, mobile, and print behavior
 - privacy, copyright, security, and deployment state
@@ -71,6 +72,8 @@ Read only the relevant reference:
 - Science, experiments, diagrams, models, or evidence-based explanations: [science.md](references/science.md)
 
 For another domain, retain the shared pipeline and define domain-specific evidence, failure modes, and approval gates before production.
+
+When the learning objective is an ordered procedure rather than a static fact, also read [progressive-concept-lessons.md](references/progressive-concept-lessons.md). Apply it to concept teaching and worked solutions only when construction order carries the reasoning. It supplements the domain contract; it never replaces source, learner-fit, answer, rights, or safety checks.
 
 ## Verify independently
 

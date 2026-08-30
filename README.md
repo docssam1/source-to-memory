@@ -217,6 +217,10 @@ The English contract records passage rights and `authoring_mode`, separates pass
 
 The science contract separates observation, data, model, inference, and claim; uses current authoritative evidence where needed; checks units and uncertainty; and validates experiment safety, diagrams, and claim-evidence-reasoning rubrics.
 
+### Progressive concept and worked-solution lessons
+
+When construction order is the learning content, the pipeline applies an additional [progressive concept lesson contract](skill/evidence-gated-learning-pipeline/references/progressive-concept-lessons.md). It derives scenes from validated semantic data, introduces one focal change per beat, computes geometry from a model, and verifies attention, controls, promised render surfaces, answer determinacy, and negative controls for automated checks. Instructional and answer-key print projections preserve a self-contained final still; learner assessment pages remain answer-free. Static facts do not need this mode, and language lessons may treat audio or timing as content when the English contract requires it.
+
 ## Privacy and publication
 
 `check --public` is a heuristic lint, not a privacy certification or publication authorization. It can catch known forbidden fields, path patterns, and some credential-shaped data, but it cannot determine copyright, consent, source rights, every identifier, or whether a title, alias, note, locator, or summary is safe to disclose.
@@ -249,6 +253,7 @@ skill/
       math.md
       english.md
       science.md
+      progressive-concept-lessons.md
       pipeline-ledger.md
       memory-and-handover.md
       discovery-and-dedup.md

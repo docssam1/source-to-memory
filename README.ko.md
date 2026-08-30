@@ -206,6 +206,10 @@ $source-to-memory $gfield-single-answer-visibility $iterate-until-verified를 �
 
 > 근거 게이트 학습 파이프라인으로 이 과학 활동을 준비하고, 모든 주장과 표를 출처에 연결한 뒤 단위와 안전 설명을 검토 대상으로 표시해 주세요.
 
+### 절차형 개념·풀이 수업
+
+개념의 핵심이 완성된 그림이 아니라 만들어 가는 순서라면 [절차형 개념 수업 계약](skill/evidence-gated-learning-pipeline/references/progressive-concept-lessons.md)을 추가로 적용합니다. 검증된 생성기 데이터에서 장면을 만들고, 한 단계마다 볼 곳을 하나만 두며, 좌표는 모델에서 계산합니다. 설명용·답안용 인쇄 화면은 움직임 없이도 풀이 순서를 설명해야 하지만 학생 시험지는 풀이와 정답이 보이지 않도록 분리합니다. PC·모바일·인쇄 화면, 조작, 시선, 정답 계약을 실제 증거로 남기고 자동 검사가 있는 경우에만 고장 유도 검사를 요구합니다. 정적인 사실에는 이 방식을 억지로 적용하지 않으며, 영어 듣기나 발음 수업에서는 소리와 시간이 학습 내용이 될 수 있으므로 영어 계약을 우선합니다.
+
 ## 개인정보와 공개
 
 - 원본 문서, 학생 데이터, 접근 토큰, 비공개 저장소 주소, 로컬 절대 경로를 커밋하지 마십시오.
@@ -230,6 +234,7 @@ skill/
       math.md
       english.md
       science.md
+      progressive-concept-lessons.md
       discovery-and-dedup.md
       model-routing.md
       skill-quality.md

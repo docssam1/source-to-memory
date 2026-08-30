@@ -15,6 +15,8 @@ from pathlib import Path
 
 
 WORK_STATUSES = {"pending", "in-progress", "complete", "blocked"}
+VALIDATOR_VERSION = "pipeline-gate-v2"
+GATE_SET_VERSION = "2"
 EVIDENCE_STATUSES = {"draft", "verified", "conflict", "stale", "superseded", "excluded"}
 RELEASE_STATUSES = {"locked", "eligible", "approved", "published", "revoked"}
 GATE_STATUSES = {"pending", "pass", "fail", "blocked", "skipped"}
@@ -24,6 +26,27 @@ EVIDENCE_ROLES = {
 }
 RESULT_CONTRACTS = {"single-value", "ordered", "set", "range", "rubric", "provisional"}
 AUTHORING_MODES = {"source-faithful", "newly-authored", "licensed-adaptation"}
+INSTRUCTIONAL_MODES = {"progressive-construction"}
+PROGRESSIVE_SURFACES = {
+    "interactive", "learner-print", "instruction-print", "answer-key-print",
+}
+AUDIO_ROLES = {"none", "support", "learning-target"}
+PROGRESSIVE_BASE_GATES = {
+    "instructional-sequence", "representation-fidelity", "attention",
+    "render-surfaces",
+}
+PROGRESSIVE_GATE_EVIDENCE_ROLES = {
+    "instructional-sequence": {"audit", "test"},
+    "representation-fidelity": {"audit", "test"},
+    "attention": {"audit"},
+    "render-surfaces": {"render"},
+    "negative-control": {"test"},
+    "playback-controls": {"test"},
+    "final-still": {"audit", "render"},
+    "answer-visibility": {"audit", "test"},
+    "answer-contract": {"answer", "audit", "test"},
+    "language-audio-alignment": {"audit", "test"},
+}
 SOURCE_POINTER_ROLES = {"source", "answer", "audit", "decision", "render", "test", "code"}
 LEARNER_FIT_CRITERIA = {
     "language", "representations", "prerequisites", "reasoning-load", "response-mode",
@@ -244,6 +267,8 @@ def validate(
     release_authority = ""
     learner_stage = ""
     task_domain = ""
+    validator_version = ""
+    gate_set_version = ""
     if not isinstance(task, dict):
         errors.append("task must be an object")
     else:
@@ -257,6 +282,8 @@ def validate(
         release_authority = str(task.get("release_authority", "")).strip()
         learner_stage = str(task.get("learner_stage", "")).strip()
         task_domain = canonical_text(str(task.get("domain", "")))
+        validator_version = str(task.get("validator_version", "")).strip()
+        gate_set_version = str(task.get("gate_set_version", "")).strip()
 
     items = ledger.get("items")
     if not isinstance(items, list):
@@ -325,7 +352,7 @@ def validate(
 
         if task_domain in {"english", "language", "reading", "writing", "ela"}:
             authoring_mode = item.get("authoring_mode")
-            if authoring_mode not in AUTHORING_MODES:
+            if not isinstance(authoring_mode, str) or authoring_mode not in AUTHORING_MODES:
                 errors.append(
                     f"{where}.authoring_mode must be one of "
                     f"{sorted(AUTHORING_MODES)} for English or language work"
@@ -334,6 +361,98 @@ def validate(
                 errors.append(
                     f"{where} {authoring_mode} work requires verified source_records"
                 )
+
+        instructional_mode = item.get("instructional_mode")
+        progressive_required_gates: set[str] = set()
+        if (
+            instructional_mode is not None
+            and (
+                not isinstance(instructional_mode, str)
+                or instructional_mode not in INSTRUCTIONAL_MODES
+            )
+        ):
+            errors.append(
+                f"{where}.instructional_mode must be one of "
+                f"{sorted(INSTRUCTIONAL_MODES)} when present"
+            )
+        if instructional_mode == "progressive-construction":
+            progressive_required_gates.update(PROGRESSIVE_BASE_GATES)
+            if validator_version != VALIDATOR_VERSION:
+                errors.append(
+                    f"{where} progressive construction requires task.validator_version "
+                    f"{VALIDATOR_VERSION}"
+                )
+            if gate_set_version != GATE_SET_VERSION:
+                errors.append(
+                    f"{where} progressive construction requires task.gate_set_version "
+                    f"{GATE_SET_VERSION}"
+                )
+
+            delivery_surfaces = item.get("delivery_surfaces")
+            surface_set: set[str] = set()
+            if not isinstance(delivery_surfaces, list) or not delivery_surfaces:
+                errors.append(
+                    f"{where}.delivery_surfaces must be a non-empty array for "
+                    "progressive construction"
+                )
+            else:
+                for surface in delivery_surfaces:
+                    if not isinstance(surface, str) or surface not in PROGRESSIVE_SURFACES:
+                        errors.append(
+                            f"{where}.delivery_surfaces contains unsupported surface: "
+                            f"{surface!r}"
+                        )
+                    else:
+                        surface_set.add(surface)
+                if len(surface_set) != len(delivery_surfaces):
+                    errors.append(f"{where}.delivery_surfaces must not contain duplicates")
+
+            if "interactive" in surface_set:
+                progressive_required_gates.add("playback-controls")
+            if surface_set & {"instruction-print", "answer-key-print"}:
+                progressive_required_gates.add("final-still")
+            if "learner-print" in surface_set:
+                progressive_required_gates.add("answer-visibility")
+
+            requires_response = item.get("requires_response")
+            if type(requires_response) is not bool:
+                errors.append(
+                    f"{where}.requires_response must be true or false for "
+                    "progressive construction"
+                )
+            elif requires_response:
+                progressive_required_gates.add("answer-contract")
+                if "interactive" in surface_set:
+                    progressive_required_gates.add("answer-visibility")
+
+            contains_answer_steps = item.get("contains_answer_steps")
+            if type(contains_answer_steps) is not bool:
+                errors.append(
+                    f"{where}.contains_answer_steps must be true or false for "
+                    "progressive construction"
+                )
+            elif contains_answer_steps:
+                progressive_required_gates.add("answer-contract")
+                if "interactive" in surface_set:
+                    progressive_required_gates.add("answer-visibility")
+
+            has_automated_checks = item.get("has_automated_checks")
+            if type(has_automated_checks) is not bool:
+                errors.append(
+                    f"{where}.has_automated_checks must be true or false for "
+                    "progressive construction"
+                )
+            elif has_automated_checks:
+                progressive_required_gates.add("negative-control")
+
+            audio_role = item.get("audio_role")
+            if not isinstance(audio_role, str) or audio_role not in AUDIO_ROLES:
+                errors.append(
+                    f"{where}.audio_role must be one of {sorted(AUDIO_ROLES)} for "
+                    "progressive construction"
+                )
+            elif audio_role != "none":
+                progressive_required_gates.add("language-audio-alignment")
 
         needs_reason = (
             work_status == "blocked"
@@ -389,6 +508,9 @@ def validate(
         has_source_pass = False
         has_required_learner_fit = False
         has_required_rights = False
+        gate_required: dict[str, bool] = {}
+        gate_statuses: dict[str, str] = {}
+        gate_roles: dict[str, set[str]] = {}
         for gate_index, gate in enumerate(gates):
             gate_where = f"{where}.gates[{gate_index}]"
             if not isinstance(gate, dict):
@@ -402,6 +524,9 @@ def validate(
                 errors.append(f"{where} has duplicate gate id: {gate_id}")
             else:
                 gate_ids.add(gate_id)
+                gate_required[gate_id] = gate.get("required", True)
+                gate_statuses[gate_id] = gate.get("status")
+                gate_roles[gate_id] = set()
 
             if gate_id == "learner-fit":
                 if gate.get("required", True):
@@ -433,6 +558,8 @@ def validate(
                 entry_where = f"{gate_where}.evidence[{evidence_index}]"
                 entry_errors, roles = validate_evidence_entry(entry, entry_where)
                 errors.extend(entry_errors)
+                if isinstance(gate_id, str) and gate_id in gate_roles:
+                    gate_roles[gate_id].update(roles)
                 if roles - {"note"}:
                     non_note = True
                 if gate_id == "learner-fit" and roles & {"audit", "test"}:
@@ -495,6 +622,27 @@ def validate(
             if gate_id == "rights" and gate_status == "pass" and not rights_review:
                 errors.append(
                     f"{gate_where} rights pass requires audit, decision, or source evidence"
+                )
+
+        for gate_id in sorted(progressive_required_gates):
+            if gate_id not in gate_ids:
+                errors.append(
+                    f"{where} progressive construction requires a required "
+                    f"{gate_id} gate"
+                )
+                continue
+            if not gate_required.get(gate_id, False):
+                errors.append(
+                    f"{where} progressive construction gate {gate_id} must be required"
+                )
+            allowed_roles = PROGRESSIVE_GATE_EVIDENCE_ROLES[gate_id]
+            if (
+                gate_statuses.get(gate_id) == "pass"
+                and not (gate_roles.get(gate_id, set()) & allowed_roles)
+            ):
+                errors.append(
+                    f"{where} progressive construction gate {gate_id} pass requires "
+                    f"evidence role from {sorted(allowed_roles)}"
                 )
 
         if (
@@ -671,6 +819,12 @@ def task_contract_hash(args) -> str:
         "learner_stage": canonical_text(args.learner_stage),
         "release_authority": canonical_identity(args.release_authority),
         "authoring_mode": args.authoring_mode,
+        "instructional_mode": args.instructional_mode,
+        "delivery_surfaces": sorted(set(args.delivery_surface)),
+        "requires_response": args.requires_response,
+        "contains_answer_steps": args.contains_answer_steps,
+        "audio_role": args.audio_role,
+        "has_automated_checks": args.has_automated_checks,
         "exclusions": sorted(
             {canonical_text(value) for value in args.exclusion if value.strip()}
         ),
@@ -728,8 +882,8 @@ def parser() -> argparse.ArgumentParser:
     init.add_argument("--learner-stage", required=True)
     init.add_argument("--release-authority", required=True)
     init.add_argument("--source-memory", default=".source-memory/source-memory.json")
-    init.add_argument("--gate-set-version", default="1")
-    init.add_argument("--validator-version", default="pipeline-gate-v1")
+    init.add_argument("--gate-set-version", default=GATE_SET_VERSION)
+    init.add_argument("--validator-version", default=VALIDATOR_VERSION)
     init.add_argument("--force", action="store_true")
     init.set_defaults(func=command_init)
 
@@ -752,6 +906,37 @@ def parser() -> argparse.ArgumentParser:
         choices=["not-applicable", *sorted(AUTHORING_MODES)],
         default="not-applicable",
     )
+    work_key.add_argument(
+        "--instructional-mode",
+        choices=["not-applicable", *sorted(INSTRUCTIONAL_MODES)],
+        default="not-applicable",
+    )
+    work_key.add_argument(
+        "--delivery-surface",
+        choices=sorted(PROGRESSIVE_SURFACES),
+        action="append",
+        default=[],
+    )
+    work_key.add_argument(
+        "--requires-response",
+        choices=["not-applicable", "true", "false"],
+        default="not-applicable",
+    )
+    work_key.add_argument(
+        "--contains-answer-steps",
+        choices=["not-applicable", "true", "false"],
+        default="not-applicable",
+    )
+    work_key.add_argument(
+        "--audio-role",
+        choices=["not-applicable", *sorted(AUDIO_ROLES)],
+        default="not-applicable",
+    )
+    work_key.add_argument(
+        "--has-automated-checks",
+        choices=["not-applicable", "true", "false"],
+        default="not-applicable",
+    )
     work_key.add_argument("--exclusion", action="append", default=[])
     work_key.add_argument("--authorized-action", action="append", default=[])
     work_key.add_argument("--approval-boundary", required=True)
@@ -759,7 +944,7 @@ def parser() -> argparse.ArgumentParser:
     work_key.add_argument("--repository", required=True)
     work_key.add_argument("--module", required=True)
     work_key.add_argument("--source", action="append", default=[])
-    work_key.add_argument("--gate-set-version", default="1")
+    work_key.add_argument("--gate-set-version", default=GATE_SET_VERSION)
     work_key.set_defaults(func=command_work_key)
     return root
 

@@ -1,4 +1,4 @@
 interface:
   display_name: "Evidence-Gated Learning Pipeline"
   short_description: "Reuse-first evidence gates for verified learning content"
-  default_prompt: "Use $evidence-gated-learning-pipeline. Inspect existing work and installed skills first, route exact source evidence, apply the relevant domain contract, and require independent gates before release."
+  default_prompt: "Use $evidence-gated-learning-pipeline. Inspect existing work and installed skills first, route exact source evidence, apply the relevant domain contract, add the progressive concept lesson contract when procedure order carries the learning, and require independent gates before release."

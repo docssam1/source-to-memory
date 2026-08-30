@@ -20,7 +20,7 @@ Use `.evidence-pipeline/pipeline.json` in a project repository unless local poli
     "release_authority": "curriculum-lead",
     "updated": "2026-08-30",
     "gate_set_version": "1",
-    "validator_version": "pipeline-gate-v1"
+    "validator_version": "pipeline-gate-v2"
   },
   "source_memory": "../.source-memory/source-memory.json",
   "items": [
@@ -82,6 +82,35 @@ A passed `learner-fit` gate needs at least one `audit` or `test` entry with the 
 
 The validator checks that these fields are present and aligned. The cited audit or test must still contain the real level analysis; the field names alone do not prove appropriateness.
 
+## Progressive construction items
+
+When an item's concept is taught by constructing a procedure in order, add these fields:
+
+```json
+{
+  "instructional_mode": "progressive-construction",
+  "delivery_surfaces": ["interactive", "learner-print", "answer-key-print"],
+  "requires_response": true,
+  "contains_answer_steps": true,
+  "has_automated_checks": true,
+  "audio_role": "support"
+}
+```
+
+Allowed surfaces are `interactive`, `learner-print`, `instruction-print`, and `answer-key-print`. Allowed audio roles are `none`, `support`, and `learning-target`. The last value is intentional: pronunciation, listening, and prosody lessons may teach or assess audio itself.
+
+Progressive items always require `instructional-sequence`, `representation-fidelity`, `attention`, and `render-surfaces` gates. The validator adds conditional requirements:
+
+- `interactive` requires `playback-controls`.
+- `instruction-print` or `answer-key-print` requires `final-still`.
+- `learner-print` requires `answer-visibility`; it does not require an answer-bearing final still.
+- `requires_response: true` requires `answer-contract`; interactive response tasks also require `answer-visibility` so hints and worked steps cannot appear before the authorized point.
+- `contains_answer_steps: true` requires `answer-contract` even when the learner does not respond. Interactive worked solutions also require `answer-visibility` and an explicit unlock policy.
+- `has_automated_checks: true` requires `negative-control`. A wholly human-reviewed artifact records `false` and does not fabricate test evidence.
+- `audio_role: support` or `learning-target` requires `language-audio-alignment`.
+
+The gates must be required, and a passed gate must carry evidence of the relevant type. Read [progressive-concept-lessons.md](progressive-concept-lessons.md) for the pedagogical and render contract. Keep source locators and reproducing seeds in the private ledger; public scenes receive only reviewed public-safe values.
+
 ## Commands
 
 ```bash
@@ -108,4 +137,4 @@ python scripts/pipeline_gate.py work-key --objective "Build geometry items" --do
 - Blocked, conflicting, stale, excluded, superseded, or revoked states need a reason and cannot be release-eligible.
 - A source or validator change invalidates dependent gates: set evidence to `stale`, release to `locked`, and rerun affected checks.
 
-Every item needs a unique `work_key`. Derive it with the `work-key` command from the task contract (domain, objective, learner stage, release authority, authoring mode where applicable, exclusions, authorized actions, approval boundary, and definition of done), case-preserved repository and source identities, affected module, and gate-set version. English and language work keys require `--authoring-mode`. A duplicate key fails validation instead of silently creating parallel work.
+Every item needs a unique `work_key`. Derive it with the `work-key` command from the task contract (domain, objective, learner stage, release authority, authoring mode where applicable, instructional mode, delivery surfaces, response and answer-step policy, audio role, automated-check policy, exclusions, authorized actions, approval boundary, and definition of done), case-preserved repository and source identities, affected module, and gate-set version. English and language work keys require `--authoring-mode`. Progressive work keys should pass `--instructional-mode progressive-construction` plus the matching `--delivery-surface`, `--requires-response`, `--contains-answer-steps`, `--audio-role`, and `--has-automated-checks` values. A duplicate key fails validation instead of silently creating parallel work.

@@ -79,6 +79,41 @@
       "expected": "blocked",
       "learner_stage": "Grade 5",
       "condition": "A safety claim is required but current authoritative guidance and its date cannot be obtained."
+    },
+    {
+      "id": "progressive-pass-data-derived-scene",
+      "domain": "math",
+      "contract": "progressive-construction",
+      "expected": "pass",
+      "learner_stage": "Grade 3",
+      "condition": "Every beat derives from validated semantic values, introduces one focal change, preserves the invariant, includes exact learner-fit and answer evidence, and passes real screen and paged render review."
+    },
+    {
+      "id": "progressive-fail-finished-diagram-only",
+      "domain": "math",
+      "contract": "progressive-construction",
+      "expected": "fail",
+      "learner_stage": "Grade 3",
+      "condition": "The objective teaches an ordered procedure, but the lesson reveals the completed diagram first and only changes highlight colors afterward."
+    },
+    {
+      "id": "progressive-blocked-uninspectable-print",
+      "domain": "science",
+      "contract": "progressive-construction",
+      "expected": "blocked",
+      "learner_stage": "Grade 5",
+      "condition": "The task promises a printable procedure, but no real paged artifact is available to verify sequence grouping or the standalone final still."
+    },
+    {
+      "id": "progressive-english-pass-audio-is-content",
+      "domain": "english",
+      "contract": "progressive-construction",
+      "authoring_mode": "newly-authored",
+      "original_source_available": false,
+      "audio_is_content": true,
+      "expected": "pass",
+      "learner_stage": "Grade 4, beginning EFL",
+      "condition": "A newly authored pronunciation lesson treats sound and timing as assessed content while captions, learner level, response evidence, and rights all pass."
     }
   ]
 }
