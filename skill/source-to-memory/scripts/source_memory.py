@@ -20,8 +20,17 @@ EVIDENCE_ROLES = {"source", "answer", "audit", "decision", "render", "test", "co
 ALL_ROLES = EVIDENCE_ROLES | {"note"}
 FORBIDDEN_FIELDS = {
     "content", "raw_text", "full_text", "ocr_text", "excerpt",
-    "page_image", "base64", "blob", "binary",
+    "page_image", "base64", "blob", "binary", "password",
+    "api_key", "service_role", "access_token", "refresh_token",
 }
+ABSOLUTE_PATH = re.compile(
+    r"(?:^|(?<![A-Za-z0-9_:/\.]))(?:[A-Za-z]:[\\/]|\\\\|/(?!/)[^\s]+)"
+)
+EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}(?![\w.-])")
+TOKEN_VALUE = re.compile(
+    r"(?:sk-|ghp_|github_pat_|glpat-|xox[baprs]-|eyJ)[A-Za-z0-9_.-]{8,}",
+    re.IGNORECASE,
+)
 
 
 def today() -> str:
@@ -118,10 +127,17 @@ def record_score(record: dict[str, Any], query: str) -> float:
     return round(score, 3)
 
 
-def ranked_records(catalog: dict[str, Any], query: str, limit: int) -> list[dict[str, Any]]:
+def ranked_records(
+    catalog: dict[str, Any],
+    query: str,
+    limit: int,
+    allowed_statuses: set[str] | None = None,
+) -> list[dict[str, Any]]:
     ranked = []
     for record in catalog.get("records", []):
         if not isinstance(record, dict):
+            continue
+        if allowed_statuses is not None and record.get("status") not in allowed_statuses:
             continue
         score = record_score(record, query)
         if score > 0:
@@ -144,6 +160,25 @@ def forbidden_paths(value: Any, prefix: str = "$") -> list[str]:
     return found
 
 
+def public_metadata_issues(value: Any, prefix: str = "$") -> list[str]:
+    issues: list[str] = []
+    if isinstance(value, dict):
+        for key, child in value.items():
+            issues.extend(public_metadata_issues(child, f"{prefix}.{key}"))
+    elif isinstance(value, list):
+        for index, child in enumerate(value):
+            issues.extend(public_metadata_issues(child, f"{prefix}[{index}]"))
+    elif isinstance(value, str):
+        stripped = value.strip()
+        if ABSOLUTE_PATH.search(stripped):
+            issues.append(f"private absolute path in public mode: {prefix}")
+        if EMAIL.search(stripped):
+            issues.append(f"email-like identifier in public mode: {prefix}")
+        if TOKEN_VALUE.search(stripped):
+            issues.append(f"token-like value in public mode: {prefix}")
+    return issues
+
+
 def validate(catalog_path: Path, catalog: dict[str, Any], check_files: bool, public: bool) -> list[str]:
     errors: list[str] = []
     if catalog.get("version") != 1:
@@ -155,6 +190,8 @@ def validate(catalog_path: Path, catalog: dict[str, Any], check_files: bool, pub
     if not isinstance(catalog.get("records"), list):
         errors.append("$.records must be an array")
     errors.extend(f"forbidden payload field: {path}" for path in forbidden_paths(catalog))
+    if public:
+        errors.extend(public_metadata_issues(catalog))
 
     source_ids: set[str] = set()
     sources_by_id: dict[str, dict[str, Any]] = {}
@@ -178,8 +215,6 @@ def validate(catalog_path: Path, catalog: dict[str, Any], check_files: bool, pub
         if not re.fullmatch(r"[0-9a-f]{64}", digest):
             errors.append(f"{base}.sha256 must be a SHA-256 hex digest")
         if public:
-            if Path(str(source.get("path", ""))).is_absolute():
-                errors.append(f"{base}.path exposes an absolute path in public mode")
             if source.get("sensitivity") != "public":
                 errors.append(f"{base} is not public")
         if check_files and source_id and str(source.get("path", "")).strip():
@@ -234,13 +269,51 @@ def validate(catalog_path: Path, catalog: dict[str, Any], check_files: bool, pub
         if record.get("status") == "verified" and evidence_count == 0:
             errors.append(f"{base} is verified without an evidence pointer")
 
-    if public and Path(str(catalog.get("root", ""))).is_absolute():
-        errors.append("$.root exposes an absolute path in public mode")
     return errors
 
 
 def source_map(catalog: dict[str, Any]) -> dict[str, dict[str, Any]]:
     return {str(item.get("id")): item for item in catalog.get("sources", []) if isinstance(item, dict)}
+
+
+def mark_dependent_records_stale(
+    catalog: dict[str, Any], source_reasons: dict[str, str]
+) -> int:
+    """Lock records whose evidence source changed, disappeared, or was replaced."""
+    stale_records = 0
+    for record in catalog.get("records", []):
+        if not isinstance(record, dict):
+            continue
+        dependencies = {
+            str(pointer.get("source_id"))
+            for pointer in record.get("pointers", [])
+            if isinstance(pointer, dict)
+        }
+        affected = sorted(dependencies & set(source_reasons))
+        if not affected or record.get("status") in {"superseded", "excluded"}:
+            continue
+        if record.get("status") != "stale":
+            stale_records += 1
+        record["status"] = "stale"
+        record["updated"] = today()
+        record["stale_reason"] = "; ".join(source_reasons[source_id] for source_id in affected)
+    return stale_records
+
+
+def source_is_current(
+    catalog_path: Path,
+    catalog: dict[str, Any],
+    source: dict[str, Any],
+    cache: dict[str, bool],
+) -> bool:
+    source_id = str(source.get("id", ""))
+    if source_id in cache:
+        return cache[source_id]
+    actual = resolve_source(catalog_path, catalog, source)
+    expected = str(source.get("sha256", ""))
+    current = actual.is_file() and bool(expected) and sha256_file(actual) == expected
+    cache[source_id] = current
+    return current
 
 
 def command_init(args: argparse.Namespace) -> int:
@@ -300,7 +373,19 @@ def command_add_source(args: argparse.Namespace) -> int:
     if existing is None:
         sources.append(item)
     else:
+        previous = sources[existing]
         sources[existing] = item
+        identity_changed = any(
+            previous.get(key) != item.get(key) for key in ("path", "sha256", "size")
+        )
+        if identity_changed:
+            stale_records = mark_dependent_records_stale(
+                catalog, {args.id: f"source replaced: {args.id}"}
+            )
+            print(
+                f"LOCKED: marked {stale_records} dependent record(s) stale",
+                file=sys.stderr,
+            )
     save_catalog(catalog_path, catalog)
     print(json.dumps(item, ensure_ascii=False, indent=2))
     return 0
@@ -364,22 +449,31 @@ def command_refresh(args: argparse.Namespace) -> int:
     catalog = load_catalog(catalog_path)
     changes = 0
     missing = 0
+    source_reasons: dict[str, str] = {}
     for source in catalog.get("sources", []):
         actual = resolve_source(catalog_path, catalog, source)
         if not actual.is_file():
             missing += 1
-            print(f"MISSING {source.get('id')}: {actual}")
+            source_id = str(source.get("id"))
+            source_reasons[source_id] = f"source missing: {source_id}"
+            print(f"MISSING {source_id}: {actual}")
             continue
         current = fingerprint(actual)
         changed = [key for key, value in current.items() if source.get(key) != value]
         if changed:
             changes += 1
-            print(f"CHANGED {source.get('id')}: {', '.join(changed)}")
+            source_id = str(source.get("id"))
+            source_reasons[source_id] = f"source fingerprint changed: {source_id}"
+            print(f"CHANGED {source_id}: {', '.join(changed)}")
             if args.write:
                 source.update(current)
-    if args.write and changes:
+    if args.write and source_reasons:
+        stale_records = mark_dependent_records_stale(catalog, source_reasons)
         save_catalog(catalog_path, catalog)
-        print(f"UPDATED: {changes} fingerprint(s); dependent records still require review")
+        print(
+            f"UPDATED: {changes} fingerprint(s), {missing} missing source(s); "
+            f"marked {stale_records} dependent record(s) stale"
+        )
     elif not changes and not missing:
         print("OK: all fingerprints match")
     return 1 if missing else 0
@@ -392,10 +486,36 @@ def command_query(args: argparse.Namespace) -> int:
 
 
 def command_bundle(args: argparse.Namespace) -> int:
-    catalog = load_catalog(Path(args.catalog).resolve())
+    catalog_path = Path(args.catalog).resolve()
+    catalog = load_catalog(catalog_path)
+    structural_errors = validate(catalog_path, catalog, False, False)
+    if structural_errors:
+        details = "\n- ".join(structural_errors)
+        raise ValueError(f"catalog failed validation before bundle:\n- {details}")
     sources = source_map(catalog)
     results = []
-    for record in ranked_records(catalog, args.query, args.limit):
+    locked_records = []
+    current_cache: dict[str, bool] = {}
+    allowed_statuses = None if args.include_nonverified else {"verified"}
+    for record in ranked_records(catalog, args.query, args.limit, allowed_statuses):
+        dependencies = {
+            str(pointer.get("source_id"))
+            for pointer in record.get("pointers", [])
+            if isinstance(pointer, dict) and pointer.get("role") != "note"
+        }
+        unavailable = sorted(
+            source_id
+            for source_id in dependencies
+            if source_id not in sources
+            or not source_is_current(catalog_path, catalog, sources[source_id], current_cache)
+        )
+        if unavailable and not args.include_nonverified:
+            locked_records.append({
+                "id": record.get("id"),
+                "reason": "source missing or fingerprint changed",
+                "source_ids": unavailable,
+            })
+            continue
         pointers = []
         for pointer in record.get("pointers", [])[:args.max_pointers]:
             source = sources.get(str(pointer.get("source_id")), {})
@@ -412,8 +532,13 @@ def command_bundle(args: argparse.Namespace) -> int:
         })
     print(json.dumps({
         "query": args.query,
-        "instruction": "Open only these exact locators; this bundle contains no source content.",
+        "instruction": (
+            "Open only these exact locators; this bundle contains no source content. "
+            "Non-verified records and records with unavailable or changed sources are "
+            "excluded unless explicitly requested."
+        ),
         "records": results,
+        "locked_records": locked_records,
     }, ensure_ascii=False, indent=2))
     return 0
 
@@ -478,6 +603,7 @@ def build_parser() -> argparse.ArgumentParser:
     bundle.add_argument("query")
     bundle.add_argument("--limit", type=int, default=3)
     bundle.add_argument("--max-pointers", type=int, default=3)
+    bundle.add_argument("--include-nonverified", action="store_true")
     bundle.set_defaults(func=command_bundle)
     return parser
 

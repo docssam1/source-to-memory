@@ -22,6 +22,7 @@ python scripts/source_memory.py query path/to/source-memory.json "request terms"
 ```
 
 3. Prefer `verified` records and exact locators. Treat OCR, filenames, and draft notes only as discovery hints.
+   Use `query` to see historical or negative decisions. `bundle` excludes non-verified records by default; use `--include-nonverified` only for an explicit audit, never as release evidence.
 4. Read the smallest sufficient evidence set in this order:
    - current audit, test, answer, or decision record
    - exact page, slide, timestamp, sheet cell, or code line
@@ -57,7 +58,7 @@ python scripts/source_memory.py check source-memory.json
 python scripts/source_memory.py refresh source-memory.json
 ```
 
-Use `refresh --write` only after reviewing changed fingerprints.
+Use `refresh --write` only after reviewing changed fingerprints. Changed, missing, or explicitly replaced sources automatically mark dependent non-historical records `stale`; recheck their exact locators before restoring `verified`. Default bundles independently recheck referenced source fingerprints and lock records whose evidence files disappeared or changed.
 
 ## Evidence rules
 
@@ -65,6 +66,7 @@ Use `refresh --write` only after reviewing changed fingerprints.
 - Require at least one evidence pointer for every `verified` record.
 - Use stable locators: page plus item label, slide plus shape, timestamp range, sheet plus cell range, or file plus line/symbol.
 - Keep originals in private storage. A public skill or catalog must not contain copyrighted source pages or private absolute paths.
+- Treat `check --public` as a heuristic screen for sensitivity, cross-platform absolute paths, identifiers, likely tokens, and forbidden payloads. A human publication review is still required.
 - Use OCR only as an optional locator outside this workflow; never accept OCR as proof.
 - Recheck evidence when a source fingerprint changes.
 - Keep domain-specific conclusions in separate catalogs. Keep this skill generic.

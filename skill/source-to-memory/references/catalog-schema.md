@@ -61,6 +61,10 @@ Allowed sensitivity values: `private`, `internal`, `public`.
 
 Allowed status values: `verified`, `draft`, `stale`, `superseded`, `excluded`.
 
+When `refresh --write` finds a changed fingerprint or missing file, every dependent record except historical `superseded` or `excluded` records is changed to `stale` and receives a `stale_reason`. Replacing a registered source with `add-source --replace` applies the same lock when its path, digest, or size changes. Re-verify the locator before promoting a record again.
+
+The default `bundle` command also reads the current source fingerprints. It excludes a nominally verified record when any non-note evidence source is missing or changed and reports it under `locked_records`. `--include-nonverified` is an explicit history or audit mode, not release evidence.
+
 Evidence roles: `source`, `answer`, `audit`, `decision`, `render`, `test`, `code`, `note`. A verified record needs at least one role other than `note`.
 
 ## Forbidden payloads
@@ -68,3 +72,5 @@ Evidence roles: `source`, `answer`, `audit`, `decision`, `render`, `test`, `code
 Do not add fields named `content`, `raw_text`, `full_text`, `ocr_text`, `excerpt`, `page_image`, `base64`, `blob`, or `binary`. The checker rejects them anywhere in the catalog.
 
 Keep summaries short and paraphrased. Store copyrighted or sensitive originals outside the catalog and outside public repositories.
+
+`check --public` is a heuristic safety screen, not publication approval. It rejects non-public sensitivity, cross-platform absolute paths, email-like identifiers, common token prefixes, and forbidden payload fields. Review titles, aliases, summaries, locators, student data, answer material, and copyright authority manually before publishing.

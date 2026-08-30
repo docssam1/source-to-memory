@@ -2,4 +2,6 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 source-memory.json
+.source-memory/
+.evidence-pipeline/
 *.tmp

@@ -71,6 +71,86 @@ class SourceMemoryTests(unittest.TestCase):
             )
             self.assertTrue(any("fingerprint changed" in error for error in errors))
 
+    def test_refresh_write_marks_dependent_records_stale(self):
+        with tempfile.TemporaryDirectory() as temp:
+            catalog_path, source = self.make_catalog(Path(temp))
+            source.write_bytes(b"changed")
+            subprocess.run(
+                [sys.executable, str(SCRIPT), "refresh", str(catalog_path), "--write"],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            catalog = SOURCE_MEMORY.load_catalog(catalog_path)
+            self.assertEqual("stale", catalog["records"][0]["status"])
+            self.assertIn("manual-v1", catalog["records"][0]["stale_reason"])
+            self.assertEqual([], SOURCE_MEMORY.validate(catalog_path, catalog, True, False))
+
+    def test_refresh_write_marks_missing_source_records_stale(self):
+        with tempfile.TemporaryDirectory() as temp:
+            catalog_path, source = self.make_catalog(Path(temp))
+            source.unlink()
+            result = subprocess.run(
+                [sys.executable, str(SCRIPT), "refresh", str(catalog_path), "--write"],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(1, result.returncode)
+            catalog = SOURCE_MEMORY.load_catalog(catalog_path)
+            self.assertEqual("stale", catalog["records"][0]["status"])
+            self.assertIn("source missing", catalog["records"][0]["stale_reason"])
+
+    def test_replacing_source_marks_dependent_records_stale(self):
+        with tempfile.TemporaryDirectory() as temp:
+            directory = Path(temp)
+            catalog_path, source = self.make_catalog(directory)
+            replacement = directory / "replacement.pdf"
+            replacement.write_bytes(b"new source identity")
+            result = subprocess.run(
+                [
+                    sys.executable, str(SCRIPT), "add-source", str(catalog_path),
+                    str(replacement), "--id", "manual-v1", "--title", "Manual v2",
+                    "--kind", "pdf", "--sensitivity", "private", "--replace",
+                ],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            self.assertIn("LOCKED", result.stderr)
+            catalog = SOURCE_MEMORY.load_catalog(catalog_path)
+            self.assertEqual("stale", catalog["records"][0]["status"])
+            self.assertIn("source replaced", catalog["records"][0]["stale_reason"])
+
+    def test_public_check_is_cross_platform_and_rejects_identifiers(self):
+        with tempfile.TemporaryDirectory() as temp:
+            catalog_path, _ = self.make_catalog(Path(temp))
+            catalog = SOURCE_MEMORY.load_catalog(catalog_path)
+            catalog["sources"][0]["sensitivity"] = "public"
+            catalog["records"][0]["sensitivity"] = "public"
+            catalog["records"][0]["summary"] = "Owner: learner@example.com"
+            errors = SOURCE_MEMORY.validate(catalog_path, catalog, False, True)
+            self.assertTrue(any("email-like identifier" in error for error in errors))
+            catalog["records"][0]["summary"] = "Public routing record"
+            catalog["records"][0]["pointers"][0]["locator"] = (
+                "Original at C:\\Users\\alice\\private\\answer.pdf"
+            )
+            errors = SOURCE_MEMORY.validate(catalog_path, catalog, False, True)
+            self.assertTrue(any("private absolute path" in error for error in errors))
+            catalog["records"][0]["pointers"][0]["locator"] = "public-page-1"
+            catalog["records"][0]["summary"] = (
+                "Authorization: GHP_1234567890abcdefghijklmnop"
+            )
+            errors = SOURCE_MEMORY.validate(catalog_path, catalog, False, True)
+            self.assertTrue(any("token-like value" in error for error in errors))
+
+    def test_public_check_does_not_treat_https_url_as_local_path(self):
+        issues = SOURCE_MEMORY.public_metadata_issues({
+            "url": "https://example.org/resources/lesson-1",
+            "relative": "../public-metadata/catalog.json",
+        })
+        self.assertFalse(any("absolute path" in issue for issue in issues))
+
     def test_ocr_payload_is_rejected(self):
         with tempfile.TemporaryDirectory() as temp:
             catalog_path, _ = self.make_catalog(Path(temp))
@@ -86,6 +166,63 @@ class SourceMemoryTests(unittest.TestCase):
             catalog["records"][0]["pointers"][0]["role"] = "note"
             errors = SOURCE_MEMORY.validate(catalog_path, catalog, False, False)
             self.assertTrue(any("verified without an evidence pointer" in error for error in errors))
+
+    def test_bundle_excludes_nonverified_records_by_default(self):
+        with tempfile.TemporaryDirectory() as temp:
+            catalog_path, _ = self.make_catalog(Path(temp))
+            catalog = SOURCE_MEMORY.load_catalog(catalog_path)
+            stale = dict(catalog["records"][0])
+            stale["id"] = "manual.stale"
+            stale["status"] = "stale"
+            catalog["records"].append(stale)
+            SOURCE_MEMORY.save_catalog(catalog_path, catalog)
+
+            def run(*arguments):
+                return subprocess.run(
+                    [sys.executable, str(SCRIPT), *map(str, arguments)],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
+
+            default = json.loads(run("bundle", catalog_path, "approval").stdout)
+            self.assertEqual(["manual.approval"], [item["id"] for item in default["records"]])
+            history = json.loads(
+                run("bundle", catalog_path, "approval", "--include-nonverified").stdout
+            )
+            self.assertEqual(
+                {"manual.approval", "manual.stale"},
+                {item["id"] for item in history["records"]},
+            )
+
+    def test_bundle_locks_verified_record_when_source_disappears(self):
+        with tempfile.TemporaryDirectory() as temp:
+            catalog_path, source = self.make_catalog(Path(temp))
+            source.unlink()
+            result = subprocess.run(
+                [sys.executable, str(SCRIPT), "bundle", str(catalog_path), "approval"],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            bundle = json.loads(result.stdout)
+            self.assertEqual([], bundle["records"])
+            self.assertEqual("manual.approval", bundle["locked_records"][0]["id"])
+
+    def test_bundle_fails_closed_for_invalid_verified_record(self):
+        with tempfile.TemporaryDirectory() as temp:
+            catalog_path, _ = self.make_catalog(Path(temp))
+            catalog = SOURCE_MEMORY.load_catalog(catalog_path)
+            catalog["records"][0]["pointers"][0]["role"] = "note"
+            SOURCE_MEMORY.save_catalog(catalog_path, catalog)
+            result = subprocess.run(
+                [sys.executable, str(SCRIPT), "bundle", str(catalog_path), "approval"],
+                check=False,
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(2, result.returncode)
+            self.assertIn("verified without an evidence pointer", result.stderr)
 
     def test_cli_full_cycle_without_ocr(self):
         with tempfile.TemporaryDirectory() as temp:

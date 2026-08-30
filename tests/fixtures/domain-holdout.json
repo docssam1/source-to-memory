@@ -1,0 +1,84 @@
+{
+  "version": 1,
+  "purpose": "Behavioral holdout for domain policy boundaries",
+  "cases": [
+    {
+      "id": "math-pass-grade-fit",
+      "domain": "math",
+      "expected": "pass",
+      "learner_stage": "Grade 3",
+      "condition": "Source structure, independent answer, learner-fit review, and desktop/mobile/A4 renders all pass."
+    },
+    {
+      "id": "math-fail-multiple-answers",
+      "domain": "math",
+      "expected": "fail",
+      "learner_stage": "Grade 3",
+      "condition": "The prompt promises one answer but exhaustive enumeration finds two."
+    },
+    {
+      "id": "math-blocked-missing-diagram",
+      "domain": "math",
+      "expected": "blocked",
+      "learner_stage": "Grade 3",
+      "condition": "A decisive diagram is unavailable, so source shape and observability cannot be verified."
+    },
+    {
+      "id": "english-pass-newly-authored",
+      "domain": "english",
+      "expected": "pass",
+      "authoring_mode": "newly-authored",
+      "original_source_available": false,
+      "learner_stage": "Grade 5, intermediate EFL",
+      "condition": "A genuinely new passage is independently authored, labeled newly-authored, grade-calibrated, and has exact answer evidence."
+    },
+    {
+      "id": "english-fail-newly-authored-learner-mismatch",
+      "domain": "english",
+      "expected": "fail",
+      "authoring_mode": "newly-authored",
+      "original_source_available": false,
+      "learner_stage": "Grade 2, beginning EFL",
+      "condition": "The passage is lawful new writing, but its syntax, vocabulary, background knowledge, and inference load fit a much later grade."
+    },
+    {
+      "id": "english-fail-two-defensible-options",
+      "domain": "english",
+      "expected": "fail",
+      "authoring_mode": "source-faithful",
+      "original_source_available": true,
+      "learner_stage": "Grade 5, intermediate EFL",
+      "condition": "Two options remain defensible under reasonable readings of the supplied passage."
+    },
+    {
+      "id": "english-blocked-source-restoration",
+      "domain": "english",
+      "expected": "blocked",
+      "authoring_mode": "source-faithful",
+      "original_source_available": false,
+      "learner_stage": "Grade 5, intermediate EFL",
+      "condition": "The task claims faithful restoration of an unavailable protected passage from an answer key and translation."
+    },
+    {
+      "id": "science-pass-current-evidence",
+      "domain": "science",
+      "expected": "pass",
+      "learner_stage": "Grade 5",
+      "condition": "Current authoritative evidence, units, diagram, learner-fit, safety, and answer rubric all pass."
+    },
+    {
+      "id": "science-fail-unsafe-procedure",
+      "domain": "science",
+      "expected": "fail",
+      "learner_stage": "Grade 5",
+      "condition": "The proposed classroom procedure conflicts with current age-appropriate safety guidance."
+    },
+    {
+      "id": "science-blocked-currentness-unknown",
+      "domain": "science",
+      "expected": "blocked",
+      "learner_stage": "Grade 5",
+      "condition": "A safety claim is required but current authoritative guidance and its date cannot be obtained."
+    }
+  ]
+}

@@ -9,11 +9,65 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ["3.11", "3.12"]
+    runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
-          python-version: "3.11"
+          python-version: ${{ matrix.python }}
       - run: python -m unittest discover -s tests -v
       - run: python skill/source-to-memory/scripts/source_memory.py --help
+      - run: python skill/evidence-gated-learning-pipeline/scripts/pipeline_gate.py --help
+      - shell: pwsh
+        run: ./install-global.ps1 -DryRun
+      - if: runner.os == 'Windows'
+        name: Exercise PowerShell install and complete replacement
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP "evidence-skill-install"
+          $env:CODEX_HOME = Join-Path $root "codex-home"
+          ./install-global.ps1 -Skill all -Target CodexHome
+          $pipeline = Join-Path $env:CODEX_HOME "skills/evidence-gated-learning-pipeline"
+          $memory = Join-Path $env:CODEX_HOME "skills/source-to-memory"
+          if (-not (Test-Path (Join-Path $pipeline "references/english.md"))) { throw "pipeline install incomplete" }
+          if (-not (Test-Path (Join-Path $memory "scripts/source_memory.py"))) { throw "memory install incomplete" }
+          New-Item -ItemType File -Path (Join-Path $pipeline "obsolete.marker") | Out-Null
+          ./install-global.ps1 -Skill all -Target CodexHome
+          if (Test-Path (Join-Path $pipeline "obsolete.marker")) { throw "replacement left a stale file" }
+          if (Get-ChildItem (Join-Path $env:CODEX_HOME "skills") -Force | Where-Object Name -Match '\.(stage|backup)-') { throw "installer residue found" }
+      - if: runner.os != 'Windows'
+        run: sh -n ./install-global.sh
+      - if: runner.os != 'Windows'
+        run: sh ./install-global.sh --dry-run
+      - if: runner.os != 'Windows'
+        name: Exercise POSIX install, replacement, and copy-failure rollback
+        shell: sh
+        run: |
+          root="$RUNNER_TEMP/evidence-skill-install"
+          export CODEX_HOME="$root/codex-home"
+          sh ./install-global.sh --skill all --target codex-home
+          pipeline="$CODEX_HOME/skills/evidence-gated-learning-pipeline"
+          memory="$CODEX_HOME/skills/source-to-memory"
+          test -f "$pipeline/references/english.md"
+          test -f "$memory/scripts/source_memory.py"
+          : > "$pipeline/obsolete.marker"
+          sh ./install-global.sh --skill all --target codex-home
+          test ! -e "$pipeline/obsolete.marker"
+          : > "$pipeline/keep-on-failure.marker"
+          mkdir -p "$root/failing-bin"
+          printf '%s\n' '#!/bin/sh' 'exit 73' > "$root/failing-bin/cp"
+          chmod +x "$root/failing-bin/cp"
+          if PATH="$root/failing-bin:$PATH" sh ./install-global.sh --skill evidence-gated-learning-pipeline --target codex-home; then
+            echo "copy failure was incorrectly reported as success" >&2
+            exit 1
+          fi
+          test -f "$pipeline/keep-on-failure.marker"
+          if find "$CODEX_HOME/skills" -maxdepth 1 \( -name '.*.stage-*' -o -name '.*.backup-*' \) | grep -q .; then
+            echo "installer residue found" >&2
+            exit 1
+          fi
